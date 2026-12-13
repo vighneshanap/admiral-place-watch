@@ -30,20 +30,27 @@ def push(title, body, url, priority="urgent", at=None):
             print("push retry", i, e); time.sleep(20 * (i + 1))
     raise RuntimeError("ntfy push failed")
 
-def alert(house, plot, url, price, test=False):
+def alert(items, test=False):
+    """items: list of (house, plot, url, price). Sends ONE combined push (+ morning reminders if office closed)."""
     now = datetime.now(LON)
-    body = f"{house} plot {plot} {price} is on the Taylor Wimpey site. Call {PHONE} (sales office 10:00-17:00)."
-    push(f"CALL NOW: {house} plot {plot} released", body, url)
+    lines = [f"- {h} plot {p} {pr}".rstrip() for h, p, u, pr in items]
+    if len(items) == 1:
+        h, p, u, pr = items[0]; title = f"CALL NOW: {h} plot {p} released"
+    else:
+        title = f"CALL NOW: {len(items)} plots released at Admiral Place"
+    url = items[0][2] if len(items) == 1 else BASE
+    body = "\n".join(lines) + f"\nCall {PHONE} (sales office 10:00-17:00)."
+    push(title, body, url)
     if not test and not (OPEN_H <= now.hour < CLOSE_H):
         nxt = now.replace(hour=OPEN_H, minute=0, second=0, microsecond=0)
         if now.hour >= OPEN_H: nxt += timedelta(days=1)
         for mins, lbl in ((-30, "Office opens in 30 min"), (0, "Office OPEN now - CALL")):
-            push(f"{lbl}: {house} plot {plot}", body, url, at=(nxt + timedelta(minutes=mins)).timestamp())
+            push(f"{lbl}: " + title.split(": ", 1)[1], body, url, at=(nxt + timedelta(minutes=mins)).timestamp())
 
 def main():
     if not TOPIC: sys.exit("NTFY_TOPIC not set")
     if "--test" in sys.argv:
-        alert("TEST Trusdale", "000", f"{BASE}/plot-601", "(test)", test=True); print("test push sent"); return
+        alert([("TEST Trusdale", "000", f"{BASE}/plot-601", "(test)")], test=True); print("test push sent"); return
     alerted = set(open("alerted.txt").read().split()) if os.path.exists("alerted.txt") else set()
     base = set(json.load(open("baseline.json")))
     page, _, code = get(BASE)
@@ -57,14 +64,15 @@ def main():
             _, eff, c = get(f"{BASE}/plot-{p}")
             if c == 200 and eff.endswith(f"plot-{p}"): found[p] = "The Trusdale"
         except Exception as e: print("probe", p, e)
-    new = []
+    new, items = [], []
     for p, h in sorted(found.items()):
         if p in alerted: continue
         url = f"{BASE}/plot-{p}"
         try:
             m = re.search(r'"price":\s*"(\d+)"', get(url)[0]); price = f"£{int(m.group(1)):,}" if m else ""
         except Exception: price = ""
-        alert(h, p, url, price); new.append(p); print("ALERT", p, h, price)
+        items.append((h, p, url, price)); new.append(p); print("ALERT", p, h, price)
+    if items: alert(items)
     if new:
         with open("alerted.txt", "a") as f: f.write("\n".join(new) + "\n")
     print("checked", datetime.now(LON).isoformat(timespec="minutes"), sorted(pairs.items()))
