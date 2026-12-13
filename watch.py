@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every-15-minute checker for new Trusdale / Lydford / Easedale plots at Admiral Place, Shorncliffe Heights.
+"""Every-10-minute checker for new Trusdale / Lydford / Easedale plots at Admiral Place, Shorncliffe Heights.
 Sends a loud (urgent) ntfy push. Usage: python watch.py [--test]"""
 import json, os, re, sys, time, urllib.request
 from datetime import datetime, timedelta
@@ -25,11 +25,11 @@ def push(title, body, url, priority="urgent", at=None):
     req = urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=body.encode(), headers=headers, method="POST")
     urllib.request.urlopen(req, timeout=30).read()
 
-def alert(house, plot, url, price):
+def alert(house, plot, url, price, test=False):
     now = datetime.now(LON)
     body = f"{house} plot {plot} {price} is on the Taylor Wimpey site. Call {PHONE} (sales office 10:00-17:00)."
     push(f"CALL NOW: {house} plot {plot} released", body, url)
-    if not (OPEN_H <= now.hour < CLOSE_H):
+    if not test and not (OPEN_H <= now.hour < CLOSE_H):
         nxt = now.replace(hour=OPEN_H, minute=0, second=0, microsecond=0)
         if now.hour >= OPEN_H: nxt += timedelta(days=1)
         for mins, lbl in ((-30, "Office opens in 30 min"), (0, "Office OPEN now - CALL")):
@@ -38,7 +38,7 @@ def alert(house, plot, url, price):
 def main():
     if not TOPIC: sys.exit("NTFY_TOPIC not set")
     if "--test" in sys.argv:
-        alert("TEST Trusdale", "000", f"{BASE}/plot-601", "(test)"); print("test push sent"); return
+        alert("TEST Trusdale", "000", f"{BASE}/plot-601", "(test)", test=True); print("test push sent"); return
     alerted = set(open("alerted.txt").read().split()) if os.path.exists("alerted.txt") else set()
     base = set(json.load(open("baseline.json")))
     page, _, code = get(BASE)
