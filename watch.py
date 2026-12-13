@@ -23,7 +23,12 @@ def push(title, body, url, priority="urgent", at=None):
                "Actions": f"view, Call sales office, tel:{PHONE.replace(' ', '')}; view, Open plot, {url}"}
     if at: headers["At"] = str(int(at))
     req = urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=body.encode(), headers=headers, method="POST")
-    urllib.request.urlopen(req, timeout=30).read()
+    for i in range(5):  # retry: ntfy can rate-limit shared GitHub runner IPs
+        try:
+            urllib.request.urlopen(req, timeout=30).read(); return
+        except Exception as e:
+            print("push retry", i, e); time.sleep(20 * (i + 1))
+    raise RuntimeError("ntfy push failed")
 
 def alert(house, plot, url, price, test=False):
     now = datetime.now(LON)
@@ -63,5 +68,7 @@ def main():
     if new:
         with open("alerted.txt", "a") as f: f.write("\n".join(new) + "\n")
     print("checked", datetime.now(LON).isoformat(timespec="minutes"), sorted(pairs.items()))
+    with open("last_status.txt", "w") as f:
+        f.write(f"{len(pairs)} plots seen, {len(new)} new alert(s)")
 
 if __name__ == "__main__": main()
