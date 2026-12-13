@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Every-15-minute checker for new Trusdale / Lydford / Easedale plots at Admiral Place, Shorncliffe Heights.
+Sends a loud (urgent) ntfy push. Usage: python watch.py [--test]"""
+import json, os, re, sys, time, urllib.request
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+BASE = "https://www.taylorwimpey.co.uk/new-homes/folkestone/shorncliffe-heights"
+WANTED = ("trusdale", "lydford", "easedale")
+PHONE = "01303 883723"
+TOPIC = os.environ.get("NTFY_TOPIC", "")
+LON = ZoneInfo("Europe/London")
+OPEN_H, CLOSE_H = 10, 17
+
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read().decode("utf-8", "ignore"), r.geturl().rstrip("/"), r.status
+
+def push(title, body, url, priority="urgent", at=None):
+    headers = {"Title": title.encode("utf-8").decode("latin-1", "ignore"), "Priority": priority,
+               "Tags": "rotating_light,house", "Click": url,
+               "Actions": f"view, Call sales office, tel:{PHONE.replace(' ', '')}; view, Open plot, {url}"}
+    if at: headers["At"] = str(int(at))
+    req = urllib.request.Request(f"https://ntfy.sh/{TOPIC}", data=body.encode(), headers=headers, method="POST")
+    urllib.request.urlopen(req, timeout=30).read()
+
+def alert(house, plot, url, price):
+    now = datetime.now(LON)
+    body = f"{house} plot {plot} {price} is on the Taylor Wimpey site. Call {PHONE} (sales office 10:00-17:00)."
+    push(f"CALL NOW: {house} plot {plot} released", body, url)
+    if not (OPEN_H <= now.hour < CLOSE_H):
+        nxt = now.replace(hour=OPEN_H, minute=0, second=0, microsecond=0)
+        if now.hour >= OPEN_H: nxt += timedelta(days=1)
+        for mins, lbl in ((-30, "Office opens in 30 min"), (0, "Office OPEN now - CALL")):
+            push(f"{lbl}: {house} plot {plot}", body, url, at=(nxt + timedelta(minutes=mins)).timestamp())
+
+def main():
+    if not TOPIC: sys.exit("NTFY_TOPIC not set")
+    if "--test" in sys.argv:
+        alert("TEST Trusdale", "000", f"{BASE}/plot-601", "(test)"); print("test push sent"); return
+    alerted = set(open("alerted.txt").read().split()) if os.path.exists("alerted.txt") else set()
+    base = set(json.load(open("baseline.json")))
+    page, _, code = get(BASE)
+    pairs = dict(re.findall(r'"plotNumber":"(\d+)","houseType":"([^"]+)"', page))
+    if len(pairs) < 3: sys.exit(f"listing page looks wrong ({code}, {len(pairs)} plots)")
+    found = {p: h for p, h in pairs.items()
+             if p not in base and any(w in h.lower() for w in WANTED) and 600 <= int(p) <= 699}
+    for p in ("607", "649"):
+        if p in found or p in base: continue
+        try:
+            _, eff, c = get(f"{BASE}/plot-{p}")
+            if c == 200 and eff.endswith(f"plot-{p}"): found[p] = "The Trusdale"
+        except Exception as e: print("probe", p, e)
+    new = []
+    for p, h in sorted(found.items()):
+        if p in alerted: continue
+        url = f"{BASE}/plot-{p}"
+        try:
+            m = re.search(r'"price":\s*"(\d+)"', get(url)[0]); price = f"£{int(m.group(1)):,}" if m else ""
+        except Exception: price = ""
+        alert(h, p, url, price); new.append(p); print("ALERT", p, h, price)
+    if new:
+        with open("alerted.txt", "a") as f: f.write("\n".join(new) + "\n")
+    print("checked", datetime.now(LON).isoformat(timespec="minutes"), sorted(pairs.items()))
+
+if __name__ == "__main__": main()
