@@ -18,18 +18,18 @@ jobs:
     env:
       NTFY_TOPIC: admiral-watch-2a495ba759a9
     steps:
-      - name: Stop after 31 Jan 2027
+      - name: Stop after 28 Feb 2027
         id: date
-        run: '[ "$(date -u +%Y%m%d)" -le 20270131 ] && echo run=1 >> $GITHUB_OUTPUT || true'
+        run: '[ "$(date -u +%Y%m%d)" -le 20270228 ] && echo run=1 >> $GITHUB_OUTPUT || true'
       - uses: actions/checkout@v4
         if: steps.date.outputs.run == '1'
       - name: Check
         if: steps.date.outputs.run == '1'
         run: python3 watch.py ${{ inputs.test && '--test' || '' }}
-      - name: Save alerted plots
+      - name: Save alerted plots and statuses
         if: steps.date.outputs.run == '1'
         run: |
-          if [ -n "$(git status --porcelain alerted.txt)" ]; then
+          if [ -n "$(git status --porcelain alerted.txt statuses.json)" ]; then
             git config user.name watch-bot && git config user.email watch-bot@users.noreply.github.com
-            git add alerted.txt && git commit -m "Record alerted plots" && git push
+            git add alerted.txt statuses.json && git commit -m "Record alerted plots / statuses" && git push
           fi

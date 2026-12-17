@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every-10-minute checker for new Trusdale / Lydford / Easedale plots at Admiral Place, Shorncliffe Heights.
 Sends a loud (urgent) ntfy push. Usage: python watch.py [--test]"""
-import json, os, re, sys, time, urllib.request
+import html, json, os, re, sys, time, urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -47,6 +47,19 @@ def alert(items, test=False):
         for mins, lbl in ((-30, "Office opens in 30 min"), (0, "Office OPEN now - CALL")):
             push(f"{lbl}: " + title.split(": ", 1)[1], body, url, at=(nxt + timedelta(minutes=mins)).timestamp())
 
+UNAVAILABLE = ("under offer", "reserved", "sold")
+
+def trusdale_statuses(page):
+    """{plot: status} for every Trusdale listed in Admiral Place (house type says Admiral Place, or 6xx plot)."""
+    out = {}
+    for m in re.finditer(r'"PlotNumber":"(\d+)","HouseType":"([^"]+)".{0,400}?"MarketingMessage":"([^"]*)"', html.unescape(page)):
+        p, h, msg = m.groups()
+        if "trusdale" in h.lower() and ("admiral place" in h.lower() or 600 <= int(p) <= 699):
+            out.setdefault(p, msg)
+    return out
+
+def is_available(msg): return not any(w in msg.lower() for w in UNAVAILABLE)
+
 def main():
     if not TOPIC: sys.exit("NTFY_TOPIC not set")
     if "--test" in sys.argv:
@@ -64,7 +77,16 @@ def main():
             _, eff, c = get(f"{BASE}/plot-{p}")
             if c == 200 and eff.endswith(f"plot-{p}"): found[p] = "The Trusdale"
         except Exception as e: print("probe", p, e)
+    # Trusdale anywhere in Admiral Place coming back on sale (e.g. 601 offer falls through)
+    prev = json.load(open("statuses.json")) if os.path.exists("statuses.json") else {}
+    now_st = trusdale_statuses(page)
+    back = [p for p, msg in now_st.items() if p in prev and not is_available(prev[p]) and is_available(msg)]
+    if now_st and now_st != prev:
+        json.dump(now_st, open("statuses.json", "w"), indent=1, sort_keys=True)
     new, items = [], []
+    for p in sorted(back):
+        url = f"{BASE}/plot-{p}"
+        items.append(("The Trusdale (back on sale)", p, url, "")); print("BACK ON SALE", p, prev[p], "->", now_st[p])
     for p, h in sorted(found.items()):
         if p in alerted: continue
         url = f"{BASE}/plot-{p}"
