@@ -8,10 +8,6 @@ on:
         description: "Send a test push"
         type: boolean
         default: false
-      canary:
-        description: "Force a canary push now"
-        type: boolean
-        default: false
 permissions:
   contents: write
 concurrency: watch
@@ -30,13 +26,6 @@ jobs:
       - name: Check
         if: steps.date.outputs.run == '1'
         run: python3 watch.py ${{ inputs.test && '--test' || '' }}
-      - name: Canary (temporary, until 15 Dec 2026)
-        if: steps.date.outputs.run == '1' && !inputs.test
-        continue-on-error: true
-        env:
-          CANARY_TOPIC: admiral-canary-e71ef4ba99
-          CANARY_FORCE: ${{ inputs.canary && '1' || '' }}
-        run: '[ "$(date -u +%Y%m%d)" -le 20261215 ] && python3 canary.py || echo "canary finished"'
       - name: Save alerted plots
         if: steps.date.outputs.run == '1'
         run: |
